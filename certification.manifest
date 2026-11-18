@@ -32,6 +32,8 @@ tests/ashl-long_displacement-long_relative.asm||LICENSE||||END|
 tests/ashl-long_displacement-long_relative.hex||LICENSE||||END|
 tests/ashq-long_displacement_deferred-long_relative_deferred.asm||LICENSE||||END|
 tests/ashq-long_displacement_deferred-long_relative_deferred.hex||LICENSE||||END|
+tests/ashl-reg-literal-reg.asm||LICENSE||||END|
+tests/ashl-reg-literal-reg.hex||LICENSE||||END|
 tests/beql.asm||LICENSE||||END|
 tests/beql.hex||LICENSE||||END|
 tests/bicl2.asm||LICENSE||||END|

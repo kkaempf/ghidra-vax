@@ -400,6 +400,7 @@ rq: "S^#"^literal is mode67=0 & literal    { export *[const]:8 literal; }
 
 #   5: register
 rb: reg is mode=5 & reg { local val:1 = reg:1; export val; }
+rsb: reg is mode=5 & reg { local val:1 = reg:1; export val; }
 rw: reg is mode=5 & reg { local val:2 = reg:2; export val; }
 rl: reg is mode=5 & reg { local val:4 = reg:4; export val; }
 rq: reg is mode=5 & reg { local rnext:4 = &reg + 4; local vlow:4 = reg; local vhigh:4 = *[register]rnext; local val:8 = zext(vhigh << 32) + zext(vlow); export val; }
