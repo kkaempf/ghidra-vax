@@ -132,26 +132,6 @@ macro popl(ret) {
   SP = SP + 4;
 }
 
-macro mem_bread(dest,addr) {
-  ptr:4 = addr;
-  dest = *:1 ptr;
-}
-
-macro mem_wread(dest,addr) {
-  ptr:4 = addr;
-  dest = *:2 ptr;
-}
-
-macro mem_lread(dest,addr) {
-  ptr:4 = addr;
-  dest = *:4 ptr;
-}
-
-macro mem_qread(dest,addr) {
-  ptr:4 = addr;
-  dest = *:8 ptr;
-}
-
 macro mem_bwrite(addr, val) {
   ptr:4 = addr;
   *:1 ptr = val;
@@ -183,11 +163,10 @@ macro get_field(f, pos, siz, addr, signed_flag) {
   f = 0;
   goto <exit_get_field>;
 <size_nonzero>
-  local val:4 = 0;
   local mask:4 = -1;
   local bitpos:1 = pos[0,3];  # compute bit position (0..7)
   local byteptr:4 = addr + (pos[3,29] >> 3); # compute byte position: 29 bits, counting from 3
-  mem_lread(val, byteptr);
+  local val = *:4 byteptr;
   val = val >> bitpos;
   # leave 'size' bits 1 in mask
   mask = mask >> (32 - size);
@@ -208,10 +187,9 @@ macro insert_field(src, pos, siz, addr) {
   local size:1 = siz; # might be constant
   if (size == 0) goto <exit_insert_field>; # nothing to insert
   local val:4 = src; # might be constant
-  local quad:8 = 0;
   local bitpos:1 = pos[0,3];  # compute bit position (0..7)
   local ptr:4 = addr + (pos[3,29] >> 3); # compute byte position: 29 bits, counting from 3
-  mem_qread(quad, ptr);
+  local quad = *:8 ptr;
   local mask:4 = -1;
   # leave 'size' bits 1 in mask
   mask = mask >> (32 - zext(size));
@@ -371,18 +349,18 @@ immq: simm64 is simm64 { export *[const]:8 simm64; }
 
 # condition codes (for branch)
 
-cc: "NEQ"  is lownibble=2 { tmp:1 = !Z_F; export tmp; }
-cc: "EQL"  is lownibble=3 { tmp:1 = Z_F; export tmp; }
-cc: "GTR"  is lownibble=4 { tmp:1 = !(N_F || Z_F); export tmp; }
-cc: "LEQ"  is lownibble=5 { tmp:1 = (N_F || Z_F); export tmp; }
-cc: "GEQ"  is lownibble=8 { tmp:1 = !N_F; export tmp; }
-cc: "LSS"  is lownibble=9 { tmp:1 = N_F; export tmp; }
-cc: "GTRU" is lownibble=10 { tmp:1 = !(C_F || Z_F); export tmp; }
-cc: "LEQU" is lownibble=11 { tmp:1 = (C_F || Z_F); export tmp; }
-cc: "VC"  is lownibble=12 { tmp:1 = !V_F; export tmp; }
-cc: "VS"  is lownibble=13 { tmp:1 = V_F; export tmp; }
-cc: "CC"  is lownibble=14 { tmp:1 = !C_F; export tmp; }
-cc: "CS"  is lownibble=15 { tmp:1 = C_F; export tmp; }
+cc: "NEQ"  is lownibble=2 { local val:1 = !Z_F; export val; }
+cc: "EQL"  is lownibble=3 { local val:1 = Z_F; export val; }
+cc: "GTR"  is lownibble=4 { local val:1 = !(N_F || Z_F); export val; }
+cc: "LEQ"  is lownibble=5 { local val:1 = (N_F || Z_F); export val; }
+cc: "GEQ"  is lownibble=8 { local val:1 = !N_F; export val; }
+cc: "LSS"  is lownibble=9 { local val:1 = N_F; export val; }
+cc: "GTRU" is lownibble=10 { local val:1 = !(C_F || Z_F); export val; }
+cc: "LEQU" is lownibble=11 { local val:1 = (C_F || Z_F); export val; }
+cc: "VC"  is lownibble=12 { local val:1 = !V_F; export val; }
+cc: "VS"  is lownibble=13 { local val:1 = V_F; export val; }
+cc: "CC"  is lownibble=14 { local val:1 = !C_F; export val; }
+cc: "CS"  is lownibble=15 { local val:1 = C_F; export val; }
 
 # rx: readable operands (byte, word, long, quad)
 # oax: operand address (byte, word, long, quad)
@@ -404,37 +382,36 @@ rsb: reg is mode=5 & reg { local val:1 = reg:1; export val; }
 rw: reg is mode=5 & reg { local val:2 = reg:2; export val; }
 rl: reg is mode=5 & reg { local val:4 = reg:4; export val; }
 rq: reg is mode=5 & reg { local rnext:4 = &reg + 4; local vlow:4 = reg; local vhigh:4 = *[register]rnext; local val:8 = zext(vhigh << 32) + zext(vlow); export val; }
-
 oab: reg is mode=5 & reg [ is_reg = 1; ] { export reg; }
 oaw: reg is mode=5 & reg [ is_reg = 1; ] { export reg; }
 oal: reg is mode=5 & reg [ is_reg = 1; ] { export reg; }
 oaq: reg is mode=5 & reg [ is_reg = 1; ] { export reg; }
 
 #   6: register deferred
-rb: (reg) is mode=6 & reg { local val:1; mem_bread(val, reg); export val; }
-rw: (reg) is mode=6 & reg { local val:2; mem_wread(val, reg); export val; }
-rl: (reg) is mode=6 & reg { local val:4; mem_lread(val, reg); export val; }
-rq: (reg) is mode=6 & reg { local val:8; mem_qread(val, reg); export val; }
+rb: (reg) is mode=6 & reg { export *:1 reg; }
+rw: (reg) is mode=6 & reg { export *:2 reg; }
+rl: (reg) is mode=6 & reg { export *:4 reg; }
+rq: (reg) is mode=6 & reg { export *:8 reg; }
 oab: (reg) is mode=6 & reg { local oa:4 = reg; export oa; }
 oaw: (reg) is mode=6 & reg { local oa:4 = reg; export oa; }
 oal: (reg) is mode=6 & reg { local oa:4 = reg; export oa; }
 oaq: (reg) is mode=6 & reg { local oa:4 = reg; export oa; }
 
 #   7: auto decrement
-rb: -(reg) is mode=7 & reg { local val:1; reg = reg - 1; mem_bread(val, reg); export val; }
-rw: -(reg) is mode=7 & reg { local val:2; reg = reg - 2; mem_wread(val, reg); export val; }
-rl: -(reg) is mode=7 & reg { local val:4; reg = reg - 4; mem_lread(val, reg); export val; }
-rq: -(reg) is mode=7 & reg { local val:8; reg = reg - 8; mem_qread(val, reg); export val; }
+rb: -(reg) is mode=7 & reg { reg = reg - 1; export *:1 reg; }
+rw: -(reg) is mode=7 & reg { reg = reg - 2; export *:2 reg; }
+rl: -(reg) is mode=7 & reg { reg = reg - 4; export *:4 reg; }
+rq: -(reg) is mode=7 & reg { reg = reg - 8; export *:8 reg; }
 oab: -(reg) is mode=7 & reg { reg = reg - 1; local oa:4 = reg; export oa; }
 oaw: -(reg) is mode=7 & reg { reg = reg - 2; local oa:4 = reg; export oa; }
 oal: -(reg) is mode=7 & reg { reg = reg - 4; local oa:4 = reg; export oa; }
 oaq: -(reg) is mode=7 & reg { reg = reg - 8; local oa:4 = reg; export oa; }
 
 #   8: auto increment (reg != PC)
-rb: (reg)+ is mode=8 & reg { local val:1; mem_bread(val, reg); reg = reg + 1; export val; }
-rw: (reg)+ is mode=8 & reg { local val:2; mem_wread(val, reg); reg = reg + 2; export val; }
-rl: (reg)+ is mode=8 & reg { local val:4; mem_lread(val, reg); reg = reg + 4; export val; }
-rq: (reg)+ is mode=8 & reg { local val:8; mem_qread(val, reg); reg = reg + 8; export val; }
+rb: (reg)+ is mode=8 & reg { local oa = reg; reg = reg + 1; export *:1 oa; }
+rw: (reg)+ is mode=8 & reg { local oa = reg; reg = reg + 2; export *:2 oa; }
+rl: (reg)+ is mode=8 & reg { local oa = reg; reg = reg + 4; export *:4 oa; }
+rq: (reg)+ is mode=8 & reg { local oa = reg; reg = reg + 8; export *:8 oa; }
 oab: (reg)+ is mode=8 & reg { local oa:4 = reg; reg = reg + 1; export oa; }
 oaw: (reg)+ is mode=8 & reg { local oa:4 = reg; reg = reg + 2; export oa; }
 oal: (reg)+ is mode=8 & reg { local oa:4 = reg; reg = reg + 4; export oa; }
@@ -452,144 +429,144 @@ oal: "I^#"^imml is mode=8 & reg=15; imml {                           export imml
 # oaq missing
 
 # 9: autoincrement, deferred
-rb: @(reg)+ is mode=9 & reg { local oa:4; mem_lread(oa, reg); reg = reg + 4; local val:1; mem_bread(val, oa); export val; }
-rw: @(reg)+ is mode=9 & reg { local oa:4; mem_lread(oa, reg); reg = reg + 4; local val:2; mem_wread(val, oa); export val; }
-rl: @(reg)+ is mode=9 & reg { local oa:4; mem_lread(oa, reg); reg = reg + 4; local val:4; mem_lread(val, oa); export val; }
-rq: @(reg)+ is mode=9 & reg { local oa:4; mem_lread(oa, reg); reg = reg + 4; local val:8; mem_qread(val, oa); export val; }
-oab: @(reg)+ is mode=9 & reg { local oa:4; mem_lread(oa, reg); reg = reg + 4; export oa; }
-oaw: @(reg)+ is mode=9 & reg { local oa:4; mem_lread(oa, reg); reg = reg + 4; export oa; }
-oal: @(reg)+ is mode=9 & reg { local oa:4; mem_lread(oa, reg); reg = reg + 4; export oa; }
-oaq: @(reg)+ is mode=9 & reg { local oa:4; mem_lread(oa, reg); reg = reg + 4; export oa; }
+rb: @(reg)+ is mode=9 & reg { local oa = *:4 reg; reg = reg + 4; export *:1 oa; }
+rw: @(reg)+ is mode=9 & reg { local oa = *:4 reg; reg = reg + 4; export *:2 oa; }
+rl: @(reg)+ is mode=9 & reg { local oa = *:4 reg; reg = reg + 4; export *:4 oa; }
+rq: @(reg)+ is mode=9 & reg { local oa = *:4 reg; reg = reg + 4; export *:8 oa; }
+oab: @(reg)+ is mode=9 & reg { local oa = *:4 reg; reg = reg + 4; export oa; }
+oaw: @(reg)+ is mode=9 & reg { local oa = *:4 reg; reg = reg + 4; export oa; }
+oal: @(reg)+ is mode=9 & reg { local oa = *:4 reg; reg = reg + 4; export oa; }
+oaq: @(reg)+ is mode=9 & reg { local oa = *:4 reg; reg = reg + 4; export oa; }
 
 #   9: absolute
-rb: "@#"^simm32 is mode=9 & reg=15; simm32 { local oa:4 = simm32; local val:1; mem_bread(val, oa); export val; }
-rw: "@#"^simm32 is mode=9 & reg=15; simm32 { local oa:4 = simm32; local val:2; mem_wread(val, oa); export val; }
-rl: "@#"^simm32 is mode=9 & reg=15; simm32 { local oa:4 = simm32; local val:4; mem_lread(val, oa); export val; }
-rq: "@#"^simm32 is mode=9 & reg=15; simm32 { local oa:4 = simm32; local val:8; mem_qread(val, oa); export val; }
+rb: "@#"^simm32 is mode=9 & reg=15; simm32 { local oa:4 = simm32; export *:1 oa; }
+rw: "@#"^simm32 is mode=9 & reg=15; simm32 { local oa:4 = simm32; export *:2 oa; }
+rl: "@#"^simm32 is mode=9 & reg=15; simm32 { local oa:4 = simm32; export *:4 oa; }
+rq: "@#"^simm32 is mode=9 & reg=15; simm32 { local oa:4 = simm32; export *:8 oa; }
 oab: "@#"^simm32 is mode=9 & reg=15; simm32 { local oa:4 = simm32; export oa; }
 oaw: "@#"^simm32 is mode=9 & reg=15; simm32 { local oa:4 = simm32; export oa; }
 oal: "@#"^simm32 is mode=9 & reg=15; simm32 { local oa:4 = simm32; export oa; }
 oaq: "@#"^simm32 is mode=9 & reg=15; simm32 { local oa:4 = simm32; export oa; }
 
 #   10: byte displacement
-rb: "B^"^immb(reg) is mode=10 & reg; immb { local oa:4 = reg + sext(immb); local val:1; mem_bread(val, oa); export val; }
-rw: "B^"^immb(reg) is mode=10 & reg; immb { local oa:4 = reg + sext(immb); local val:2; mem_wread(val, oa); export val; }
-rl: "B^"^immb(reg) is mode=10 & reg; immb { local oa:4 = reg + sext(immb); local val:4; mem_lread(val, oa); export val; }
-rq: "B^"^immb(reg) is mode=10 & reg; immb { local oa:4 = reg + sext(immb); local val:8; mem_qread(val, oa); export val; }
+rb: "B^"^immb(reg) is mode=10 & reg; immb { local oa:4 = reg + sext(immb); export *:1 oa; }
+rw: "B^"^immb(reg) is mode=10 & reg; immb { local oa:4 = reg + sext(immb); export *:2 oa; }
+rl: "B^"^immb(reg) is mode=10 & reg; immb { local oa:4 = reg + sext(immb); export *:4 oa; }
+rq: "B^"^immb(reg) is mode=10 & reg; immb { local oa:4 = reg + sext(immb); export *:8 oa; }
 oab: "B^"^immb(reg) is mode=10 & reg; immb { local oa:4 = reg + sext(immb); export oa; }
 oaw: "B^"^immb(reg) is mode=10 & reg; immb { local oa:4 = reg + sext(immb); export oa; }
 oal: "B^"^immb(reg) is mode=10 & reg; immb { local oa:4 = reg + sext(immb); export oa; }
 oaq: "B^"^immb(reg) is mode=10 & reg; immb { local oa:4 = reg + sext(immb); export oa; }
 
 #   10: byte relative
-rb: "B^"^reladdr8 is mode=10 & reg=15; reladdr8 { local val:1; mem_bread(val, reladdr8); export val; }
-rw: "B^"^reladdr8 is mode=10 & reg=15; reladdr8 { local val:2; mem_wread(val, reladdr8); export val; }
-rl: "B^"^reladdr8 is mode=10 & reg=15; reladdr8 { local val:4; mem_lread(val, reladdr8); export val; }
-rq: "B^"^reladdr8 is mode=10 & reg=15; reladdr8 { local val:8; mem_qread(val, reladdr8); export val; }
+rb: "B^"^reladdr8 is mode=10 & reg=15; reladdr8 { export *:1 reladdr8; }
+rw: "B^"^reladdr8 is mode=10 & reg=15; reladdr8 { export *:2 reladdr8; }
+rl: "B^"^reladdr8 is mode=10 & reg=15; reladdr8 { export *:4 reladdr8; }
+rq: "B^"^reladdr8 is mode=10 & reg=15; reladdr8 { export *:8 reladdr8; }
 oab: "B^"^reladdr8 is mode=10 & reg=15; reladdr8 { local oa:4 = reladdr8; export oa; }
 oaw: "B^"^reladdr8 is mode=10 & reg=15; reladdr8 { local oa:4 = reladdr8; export oa; }
 oal: "B^"^reladdr8 is mode=10 & reg=15; reladdr8 { local oa:4 = reladdr8; export oa; }
 oaq: "B^"^reladdr8 is mode=10 & reg=15; reladdr8 { local oa:4 = reladdr8; export oa; }
 
 #   11: byte displacement deferred
-rb: "@B^"^immb(reg) is mode=11 & reg; immb { local addr:4 = reg + sext(immb); local oa:4; mem_lread(oa, addr); local val:1; mem_bread(val, oa); export val; }
-rw: "@B^"^immb(reg) is mode=11 & reg; immb { local addr:4 = reg + sext(immb); local oa:4; mem_lread(oa, addr); local val:2; mem_wread(val, oa); export val; }
-rl: "@B^"^immb(reg) is mode=11 & reg; immb { local addr:4 = reg + sext(immb); local oa:4; mem_lread(oa, addr); local val:4; mem_lread(val, oa); export val; }
-rq: "@B^"^immb(reg) is mode=11 & reg; immb { local addr:4 = reg + sext(immb); local oa:4; mem_lread(oa, addr); local val:8; mem_qread(val, oa); export val; }
-oab: "@B^"^immb(reg) is mode=11 & reg; immb { local addr:4 = reg + sext(immb); local oa:4; mem_lread(oa, addr); export oa; }
-oaw: "@B^"^immb(reg) is mode=11 & reg; immb { local addr:4 = reg + sext(immb); local oa:4; mem_lread(oa, addr); export oa; }
-oal: "@B^"^immb(reg) is mode=11 & reg; immb { local addr:4 = reg + sext(immb); local oa:4; mem_lread(oa, addr); export oa; }
-oaq: "@B^"^immb(reg) is mode=11 & reg; immb { local addr:4 = reg + sext(immb); local oa:4; mem_lread(oa, addr); export oa; }
+rb: "@B^"^immb(reg) is mode=11 & reg; immb { local oa = reg + sext(immb); oa = *:4 oa; export *:1 oa; }
+rw: "@B^"^immb(reg) is mode=11 & reg; immb { local oa = reg + sext(immb); oa = *:4 oa; export *:2 oa; }
+rl: "@B^"^immb(reg) is mode=11 & reg; immb { local oa = reg + sext(immb); oa = *:4 oa; export *:4 oa; }
+rq: "@B^"^immb(reg) is mode=11 & reg; immb { local oa = reg + sext(immb); oa = *:4 oa; export *:8 oa; }
+oab: "@B^"^immb(reg) is mode=11 & reg; immb { local addr:4 = reg + sext(immb); local oa = *:4 addr; export oa; }
+oaw: "@B^"^immb(reg) is mode=11 & reg; immb { local addr:4 = reg + sext(immb); local oa = *:4 addr; export oa; }
+oal: "@B^"^immb(reg) is mode=11 & reg; immb { local addr:4 = reg + sext(immb); local oa = *:4 addr; export oa; }
+oaq: "@B^"^immb(reg) is mode=11 & reg; immb { local addr:4 = reg + sext(immb); local oa = *:4 addr; export oa; }
 
 #   11: byte relative deferred
-rb: "@"^reladdr8 is mode=11 & reg=15; reladdr8 { local oa:4; mem_lread(oa, reladdr8); local val:1; mem_bread(val, oa); export val; }
-rw: "@"^reladdr8 is mode=11 & reg=15; reladdr8 { local oa:4; mem_lread(oa, reladdr8); local val:2; mem_wread(val, oa); export val; }
-rl: "@"^reladdr8 is mode=11 & reg=15; reladdr8 { local oa:4; mem_lread(oa, reladdr8); local val:4; mem_lread(val, oa); export val; }
-rq: "@"^reladdr8 is mode=11 & reg=15; reladdr8 { local oa:4; mem_lread(oa, reladdr8); local val:8; mem_qread(val, oa); export val; }
-oab: "@"^reladdr8 is mode=11 & reg=15; reladdr8 { local oa:4; mem_lread(oa, reladdr8); export oa; }
-oaw: "@"^reladdr8 is mode=11 & reg=15; reladdr8 { local oa:4; mem_lread(oa, reladdr8); export oa; }
-oal: "@"^reladdr8 is mode=11 & reg=15; reladdr8 { local oa:4; mem_lread(oa, reladdr8); export oa; }
-oaq: "@"^reladdr8 is mode=11 & reg=15; reladdr8 { local oa:4; mem_lread(oa, reladdr8); export oa; }
+rb: "@B^"^reladdr8 is mode=11 & reg=15; reladdr8 { local oa = *:4 reladdr8; export *:1 oa; }
+rw: "@B^"^reladdr8 is mode=11 & reg=15; reladdr8 { local oa = *:4 reladdr8; export *:2 oa; }
+rl: "@B^"^reladdr8 is mode=11 & reg=15; reladdr8 { local oa = *:4 reladdr8; export *:4 oa; }
+rq: "@B^"^reladdr8 is mode=11 & reg=15; reladdr8 { local oa = *:4 reladdr8; export *:8 oa; }
+oab: "@B^"^reladdr8 is mode=11 & reg=15; reladdr8 { local oa = *:4 reladdr8; export oa; }
+oaw: "@B^"^reladdr8 is mode=11 & reg=15; reladdr8 { local oa = *:4 reladdr8; export oa; }
+oal: "@B^"^reladdr8 is mode=11 & reg=15; reladdr8 { local oa = *:4 reladdr8; export oa; }
+oaq: "@B^"^reladdr8 is mode=11 & reg=15; reladdr8 { local oa = *:4 reladdr8; export oa; }
 
 #   12: word displacement
-rb: "W^"^immw(reg) is mode=12 & reg; immw { local oa:4 = reg + sext(immw); local val:1; mem_bread(val, oa); export val; }
-rw: "W^"^immw(reg) is mode=12 & reg; immw { local oa:4 = reg + sext(immw); local val:2; mem_wread(val, oa); export val; }
-rl: "W^"^immw(reg) is mode=12 & reg; immw { local oa:4 = reg + sext(immw); local val:4; mem_lread(val, oa); export val; }
-rq: "W^"^immw(reg) is mode=12 & reg; immw { local oa:4 = reg + sext(immw); local val:8; mem_qread(val, oa); export val; }
+rb: "W^"^immw(reg) is mode=12 & reg; immw { local oa = reg + sext(immw); oa = *:4 oa; export *:1 oa; }
+rw: "W^"^immw(reg) is mode=12 & reg; immw { local oa = reg + sext(immw); oa = *:4 oa; export *:2 oa; }
+rl: "W^"^immw(reg) is mode=12 & reg; immw { local oa = reg + sext(immw); oa = *:4 oa; export *:4 oa; }
+rq: "W^"^immw(reg) is mode=12 & reg; immw { local oa = reg + sext(immw); oa = *:4 oa; export *:8 oa; }
 oab: "W^"^immw(reg) is mode=12 & reg; immw { local oa:4 = reg + sext(immw); export oa; }
 oaw: "W^"^immw(reg) is mode=12 & reg; immw { local oa:4 = reg + sext(immw); export oa; }
 oal: "W^"^immw(reg) is mode=12 & reg; immw { local oa:4 = reg + sext(immw); export oa; }
 oaq: "W^"^immw(reg) is mode=12 & reg; immw { local oa:4 = reg + sext(immw); export oa; }
 
 #   12: word relative
-rb: "W^"^reladdr16 is mode=12 & reg=15; reladdr16 { local val:1; mem_bread(val, reladdr16); export val; }
-rw: "W^"^reladdr16 is mode=12 & reg=15; reladdr16 { local val:2; mem_wread(val, reladdr16); export val; }
-rl: "W^"^reladdr16 is mode=12 & reg=15; reladdr16 { local val:4; mem_lread(val, reladdr16); export val; }
-rq: "W^"^reladdr16 is mode=12 & reg=15; reladdr16 { local val:8; mem_qread(val, reladdr16); export val; }
+rb: "W^"^reladdr16 is mode=12 & reg=15; reladdr16 { export *:1 reladdr16; }
+rw: "W^"^reladdr16 is mode=12 & reg=15; reladdr16 { export *:2 reladdr16; }
+rl: "W^"^reladdr16 is mode=12 & reg=15; reladdr16 { export *:4 reladdr16; }
+rq: "W^"^reladdr16 is mode=12 & reg=15; reladdr16 { export *:8 reladdr16; }
 oab: "W^"^reladdr16 is mode=12 & reg=15; reladdr16 { local oa:4 = reladdr16; export oa; }
 oaw: "W^"^reladdr16 is mode=12 & reg=15; reladdr16 { local oa:4 = reladdr16; export oa; }
 oal: "W^"^reladdr16 is mode=12 & reg=15; reladdr16 { local oa:4 = reladdr16; export oa; }
 oaq: "W^"^reladdr16 is mode=12 & reg=15; reladdr16 { local oa:4 = reladdr16; export oa; }
 
 #   13: word displacement deferred
-rb: "@W^"^immw(reg) is mode=13 & reg; immw { local addr:4 = reg + sext(immw); local oa:4; mem_lread(oa, addr); local val:1; mem_bread(val, oa); export val; }
-rw: "@W^"^immw(reg) is mode=13 & reg; immw { local addr:4 = reg + sext(immw); local oa:4; mem_lread(oa, addr); local val:2; mem_wread(val, oa); export val; }
-rl: "@W^"^immw(reg) is mode=13 & reg; immw { local addr:4 = reg + sext(immw); local oa:4; mem_lread(oa, addr); local val:4; mem_lread(val, oa); export val; }
-rq: "@W^"^immw(reg) is mode=13 & reg; immw { local addr:4 = reg + sext(immw); local oa:4; mem_lread(oa, addr); local val:8; mem_qread(val, oa); export val; }
-oab: "@W^"^immw(reg) is mode=13 & reg; immw { local addr:4 = reg + sext(immw); local oa:4; mem_lread(oa, addr); export oa; }
-oaw: "@W^"^immw(reg) is mode=13 & reg; immw { local addr:4 = reg + sext(immw); local oa:4; mem_lread(oa, addr); export oa; }
-oal: "@W^"^immw(reg) is mode=13 & reg; immw { local addr:4 = reg + sext(immw); local oa:4; mem_lread(oa, addr); export oa; }
-oaq: "@W^"^immw(reg) is mode=13 & reg; immw { local addr:4 = reg + sext(immw); local oa:4; mem_lread(oa, addr); export oa; }
+rb: "@W^"^immw(reg) is mode=13 & reg; immw { local oa = reg + sext(immw); oa = *:4 oa; export *:1 oa; }
+rw: "@W^"^immw(reg) is mode=13 & reg; immw { local oa = reg + sext(immw); oa = *:4 oa; export *:2 oa; }
+rl: "@W^"^immw(reg) is mode=13 & reg; immw { local oa = reg + sext(immw); oa = *:4 oa; export *:4 oa; }
+rq: "@W^"^immw(reg) is mode=13 & reg; immw { local oa = reg + sext(immw); oa = *:4 oa; export *:8 oa; }
+oab: "@W^"^immw(reg) is mode=13 & reg; immw { local addr:4 = reg + sext(immw); local oa = *:4 addr; export oa; }
+oaw: "@W^"^immw(reg) is mode=13 & reg; immw { local addr:4 = reg + sext(immw); local oa = *:4 addr; export oa; }
+oal: "@W^"^immw(reg) is mode=13 & reg; immw { local addr:4 = reg + sext(immw); local oa = *:4 addr; export oa; }
+oaq: "@W^"^immw(reg) is mode=13 & reg; immw { local addr:4 = reg + sext(immw); local oa = *:4 addr; export oa; }
 
 #   13: word relative deferred
-rb: "@W"^reladdr16 is mode=13 & reg=15; reladdr16 { local oa:4; mem_lread(oa, reladdr16); local val:1; mem_bread(val, oa); export val; }
-rw: "@W"^reladdr16 is mode=13 & reg=15; reladdr16 { local oa:4; mem_lread(oa, reladdr16); local val:2; mem_wread(val, oa); export val; }
-rl: "@W"^reladdr16 is mode=13 & reg=15; reladdr16 { local oa:4; mem_lread(oa, reladdr16); local val:4; mem_lread(val, oa); export val; }
-rq: "@W"^reladdr16 is mode=13 & reg=15; reladdr16 { local oa:4; mem_lread(oa, reladdr16); local val:8; mem_qread(val, oa); export val; }
-oab: "@W"^reladdr16 is mode=13 & reg=15; reladdr16 { local oa:4; mem_lread(oa, reladdr16); export oa; }
-oaw: "@W"^reladdr16 is mode=13 & reg=15; reladdr16 { local oa:4; mem_lread(oa, reladdr16); export oa; }
-oal: "@W"^reladdr16 is mode=13 & reg=15; reladdr16 { local oa:4; mem_lread(oa, reladdr16); export oa; }
-oaq: "@W"^reladdr16 is mode=13 & reg=15; reladdr16 { local oa:4; mem_lread(oa, reladdr16); export oa; }
+rb: "@W"^reladdr16 is mode=13 & reg=15; reladdr16 { local oa = *:4 reladdr16; export *:1 oa; }
+rw: "@W"^reladdr16 is mode=13 & reg=15; reladdr16 { local oa = *:4 reladdr16; export *:2 oa; }
+rl: "@W"^reladdr16 is mode=13 & reg=15; reladdr16 { local oa = *:4 reladdr16; export *:4 oa; }
+rq: "@W"^reladdr16 is mode=13 & reg=15; reladdr16 { local oa = *:4 reladdr16; export *:8 oa; }
+oab: "@W"^reladdr16 is mode=13 & reg=15; reladdr16 { local oa = *:4 reladdr16; export oa; }
+oaw: "@W"^reladdr16 is mode=13 & reg=15; reladdr16 { local oa = *:4 reladdr16; export oa; }
+oal: "@W"^reladdr16 is mode=13 & reg=15; reladdr16 { local oa = *:4 reladdr16; export oa; }
+oaq: "@W"^reladdr16 is mode=13 & reg=15; reladdr16 { local oa = *:4 reladdr16; export oa; }
 
 #   14: long displacement
-rb: "L^"^imml(reg) is mode=14 & reg; imml { local oa:4 = reg + imml; local val:1; mem_bread(val, oa); export val; }
-rw: "L^"^imml(reg) is mode=14 & reg; imml { local oa:4 = reg + imml; local val:2; mem_wread(val, oa); export val; }
-rl: "L^"^imml(reg) is mode=14 & reg; imml { local oa:4 = reg + imml; local val:4; mem_lread(val, oa); export val; }
-rq: "L^"^imml(reg) is mode=14 & reg; imml { local oa:4 = reg + imml; local val:8; mem_qread(val, oa); export val; }
+rb: "L^"^imml(reg) is mode=14 & reg; imml { local oa = reg + sext(imml); oa = *:4 oa; export *:1 oa; }
+rw: "L^"^imml(reg) is mode=14 & reg; imml { local oa = reg + sext(imml); oa = *:4 oa; export *:2 oa; }
+rl: "L^"^imml(reg) is mode=14 & reg; imml { local oa = reg + sext(imml); oa = *:4 oa; export *:4 oa; }
+rq: "L^"^imml(reg) is mode=14 & reg; imml { local oa = reg + sext(imml); oa = *:4 oa; export *:8 oa; }
 oab: "L^"^imml(reg) is mode=14 & reg; imml { local oa:4 = reg + imml; export oa; }
 oaw: "L^"^imml(reg) is mode=14 & reg; imml { local oa:4 = reg + imml; export oa; }
 oal: "L^"^imml(reg) is mode=14 & reg; imml { local oa:4 = reg + imml; export oa; }
 oaq: "L^"^imml(reg) is mode=14 & reg; imml { local oa:4 = reg + imml; export oa; }
 
 #   14: long relative
-rb: "L^"^reladdr32 is mode=14 & reg=15; reladdr32 { local val:1; mem_bread(val, reladdr32); export val; }
-rw: "L^"^reladdr32 is mode=14 & reg=15; reladdr32 { local val:2; mem_wread(val, reladdr32); export val; }
-rl: "L^"^reladdr32 is mode=14 & reg=15; reladdr32 { local val:4; mem_lread(val, reladdr32); export val; }
-rq: "L^"^reladdr32 is mode=14 & reg=15; reladdr32 { local val:8; mem_qread(val, reladdr32); export val; }
+rb: "L^"^reladdr32 is mode=14 & reg=15; reladdr32 { export *:1 reladdr32; }
+rw: "L^"^reladdr32 is mode=14 & reg=15; reladdr32 { export *:2 reladdr32; }
+rl: "L^"^reladdr32 is mode=14 & reg=15; reladdr32 { export *:4 reladdr32; }
+rq: "L^"^reladdr32 is mode=14 & reg=15; reladdr32 { export *:8 reladdr32; }
 oab: "L^"^reladdr32 is mode=14 & reg=15; reladdr32 { local oa:4 = reladdr32; export oa; }
 oaw: "L^"^reladdr32 is mode=14 & reg=15; reladdr32 { local oa:4 = reladdr32; export oa; }
 oal: "L^"^reladdr32 is mode=14 & reg=15; reladdr32 { local oa:4 = reladdr32; export oa; }
 oaq: "L^"^reladdr32 is mode=14 & reg=15; reladdr32 { local oa:4 = reladdr32; export oa; }
 
 #   15: long displacement deferred
-rb: "@L^"^imml(reg) is mode=15 & reg; imml { local addr:4 = reg + imml; local oa:4; mem_lread(oa, addr); local val:1; mem_bread(val, oa); export val; }
-rw: "@L^"^imml(reg) is mode=15 & reg; imml { local addr:4 = reg + imml; local oa:4; mem_lread(oa, addr); local val:2; mem_wread(val, oa); export val; }
-rl: "@L^"^imml(reg) is mode=15 & reg; imml { local addr:4 = reg + imml; local oa:4; mem_lread(oa, addr); local val:4; mem_lread(val, oa); export val; }
-rq: "@L^"^imml(reg) is mode=15 & reg; imml { local addr:4 = reg + imml; local oa:4; mem_lread(oa, addr); local val:8; mem_qread(val, oa); export val; }
-oab: "@L^"^imml(reg) is mode=15 & reg; imml { local addr:4 = reg + imml; local oa:4; mem_lread(oa, addr); export oa; }
-oaw: "@L^"^imml(reg) is mode=15 & reg; imml { local addr:4 = reg + imml; local oa:4; mem_lread(oa, addr); export oa; }
-oal: "@L^"^imml(reg) is mode=15 & reg; imml { local addr:4 = reg + imml; local oa:4; mem_lread(oa, addr); export oa; }
-oaq: "@L^"^imml(reg) is mode=15 & reg; imml { local addr:4 = reg + imml; local oa:4; mem_lread(oa, addr); export oa; }
+rb: "@L^"^imml(reg) is mode=15 & reg; imml { local oa = reg + sext(imml); oa = *:4 oa; export *:1 oa; }
+rw: "@L^"^imml(reg) is mode=15 & reg; imml { local oa = reg + sext(imml); oa = *:4 oa; export *:2 oa; }
+rl: "@L^"^imml(reg) is mode=15 & reg; imml { local oa = reg + sext(imml); oa = *:4 oa; export *:4 oa; }
+rq: "@L^"^imml(reg) is mode=15 & reg; imml { local oa = reg + sext(imml); oa = *:4 oa; export *:8 oa; }
+oab: "@L^"^imml(reg) is mode=15 & reg; imml { local addr:4 = reg + imml; local oa = *:4 addr; export oa; }
+oaw: "@L^"^imml(reg) is mode=15 & reg; imml { local addr:4 = reg + imml; local oa = *:4 addr; export oa; }
+oal: "@L^"^imml(reg) is mode=15 & reg; imml { local addr:4 = reg + imml; local oa = *:4 addr; export oa; }
+oaq: "@L^"^imml(reg) is mode=15 & reg; imml { local addr:4 = reg + imml; local oa = *:4 addr; export oa; }
 
 #   15: long relative deferred
-rb: "@L"^reladdr32 is mode=15 & reg=15; reladdr32 { local oa:4; mem_lread(oa, reladdr32); local val:1; mem_bread(val, oa); export val; }
-rw: "@L"^reladdr32 is mode=15 & reg=15; reladdr32 { local oa:4; mem_lread(oa, reladdr32); local val:2; mem_wread(val, oa); export val; }
-rl: "@L"^reladdr32 is mode=15 & reg=15; reladdr32 { local oa:4; mem_lread(oa, reladdr32); local val:4; mem_lread(val, oa); export val; }
-rq: "@L"^reladdr32 is mode=15 & reg=15; reladdr32 { local oa:4; mem_lread(oa, reladdr32); local val:8; mem_qread(val, oa); export val; }
-oab: "@L"^reladdr32 is mode=15 & reg=15; reladdr32 { local oa:4; mem_lread(oa, reladdr32); export oa; }
-oaw: "@L"^reladdr32 is mode=15 & reg=15; reladdr32 { local oa:4; mem_lread(oa, reladdr32); export oa; }
-oal: "@L"^reladdr32 is mode=15 & reg=15; reladdr32 { local oa:4; mem_lread(oa, reladdr32); export oa; }
-oaq: "@L"^reladdr32 is mode=15 & reg=15; reladdr32 { local oa:4; mem_lread(oa, reladdr32); export oa; }
+rb: "@L"^reladdr32 is mode=15 & reg=15; reladdr32 { local oa = *:4 reladdr32; export *:1 oa; }
+rw: "@L"^reladdr32 is mode=15 & reg=15; reladdr32 { local oa = *:4 reladdr32; export *:2 oa; }
+rl: "@L"^reladdr32 is mode=15 & reg=15; reladdr32 { local oa = *:4 reladdr32; export *:4 oa; }
+rq: "@L"^reladdr32 is mode=15 & reg=15; reladdr32 { local oa = *:4 reladdr32; export *:8 oa; }
+oab: "@L"^reladdr32 is mode=15 & reg=15; reladdr32 { local oa = *:4 reladdr32; export oa; }
+oaw: "@L"^reladdr32 is mode=15 & reg=15; reladdr32 { local oa = *:4 reladdr32; export oa; }
+oal: "@L"^reladdr32 is mode=15 & reg=15; reladdr32 { local oa = *:4 reladdr32; export oa; }
+oaq: "@L"^reladdr32 is mode=15 & reg=15; reladdr32 { local oa = *:4 reladdr32; export oa; }
 
 oab2: oab is oab { local val:4 = oab:4; export val; }
 oab3: oab is oab { local val:4 = oab:4; export val; }
@@ -599,10 +576,10 @@ oal2: oal is oal { local val:4 = oal:4; export val; }
 oaq2: oaq is oaq { local val:4 = oaq:4; export val; }
 
 # indexed
-rb: oab[reg] is mode=4 & reg; oab { local oa:4 = oab + (1 * reg); local val:1; mem_bread(val, oa); export val; }
-rw: oaw[reg] is mode=4 & reg; oaw { local oa:4 = oaw + (2 * reg); local val:2; mem_wread(val, oa); export val; }
-rl: oal[reg] is mode=4 & reg; oal { local oa:4 = oal + (4 * reg); local val:4; mem_lread(val, oa); export val; }
-rq: oaq[reg] is mode=4 & reg; oaq { local oa:4 = oaq + (8 * reg); local val:8; mem_qread(val, oa); export val; }
+rb: oab[reg] is mode=4 & reg; oab { local oa:4 = oab + (1 * reg); export *:1 oa; }
+rw: oaw[reg] is mode=4 & reg; oaw { local oa:4 = oaw + (2 * reg); export *:2 oa; }
+rl: oal[reg] is mode=4 & reg; oal { local oa:4 = oal + (4 * reg); export *:4 oa; }
+rq: oaq[reg] is mode=4 & reg; oaq { local oa:4 = oaq + (8 * reg); export *:8 oa; }
 oab: oab2[reg] is mode=4 & reg; oab2 { local oa:4 = oab2 + (1 * reg); export oa; }
 oaw: oaw2[reg] is mode=4 & reg; oaw2 { local oa:4 = oaw2 + (2 * reg); export oa; }
 oal: oal2[reg] is mode=4 & reg; oal2 { local oa:4 = oal2 + (4 * reg); export oa; }
@@ -628,18 +605,18 @@ rq2: rq is rq { local val:8 = rq; export val; }
 #=========================================================================
 
 # add aligned word interlocked: add.rw, sum.mw
-:ADAWI rw, oaw      is opcode=0x58; rw; oaw      { local val:2; mem_wread(val, oaw); addflags(rw, val); val = rw + val; mem_wwrite(oaw, val); resflags(val); }
+:ADAWI rw, oaw      is opcode=0x58; rw; oaw      { local val = *:2 oaw; addflags(rw, val); val = rw + val; mem_wwrite(oaw, val); resflags(val); }
 
 # add
-:ADDB2 rb, oab      is opcode=0x80; rb; oab      { local val:1; mem_bread(val, oab); addflags(rb, val); val = rb + val; mem_bwrite(oab, val); resflags(val); }
-:ADDB3 rb, rb2, oab is opcode=0x81; rb; rb2; oab { local val:1;                      addflags(rb, rb2); val = rb + rb2; mem_bwrite(oab, val); resflags(val); }
-:ADDW2 rw, oaw      is opcode=0xa0; rw; oaw      { local val:2; mem_wread(val, oaw); addflags(rw, val); val = rw + val; mem_wwrite(oaw, val); resflags(val); }
-:ADDW3 rw, rw2, oaw is opcode=0xa1; rw; rw2; oaw { local val:2;                      addflags(rw, rw2); val = rw + rw2; mem_bwrite(oaw, val); resflags(val); }
-:ADDL2 rl, oal      is opcode=0xc0; rl; oal      { local val:4; mem_lread(val, oal); addflags(rl, val); val = rl + val; mem_lwrite(oal, val); resflags(val); }
-:ADDL3 rl, rl2, oal is opcode=0xc1; rl; rl2; oal { local val:4;                      addflags(rl, rl2); val = rl + rl2; mem_bwrite(oal, val); resflags(val); }
+:ADDB2 rb, oab      is opcode=0x80; rb; oab      { local val = *:1 oab; addflags(rb, val); val = rb + val; mem_bwrite(oab, val); resflags(val); }
+:ADDB3 rb, rb2, oab is opcode=0x81; rb; rb2; oab { local val:1;         addflags(rb, rb2); val = rb + rb2; mem_bwrite(oab, val); resflags(val); }
+:ADDW2 rw, oaw      is opcode=0xa0; rw; oaw      { local val = *:2 oaw; addflags(rw, val); val = rw + val; mem_wwrite(oaw, val); resflags(val); }
+:ADDW3 rw, rw2, oaw is opcode=0xa1; rw; rw2; oaw { local val:2;         addflags(rw, rw2); val = rw + rw2; mem_wwrite(oaw, val); resflags(val); }
+:ADDL2 rl, oal      is opcode=0xc0; rl; oal      { local val = *:4 oal; addflags(rl, val); val = rl + val; mem_lwrite(oal, val); resflags(val); }
+:ADDL3 rl, rl2, oal is opcode=0xc1; rl; rl2; oal { local val:4;         addflags(rl, rl2); val = rl + rl2; mem_lwrite(oal, val); resflags(val); }
 
 # add with carry: add.rl, sum.ml
-:ADWC rl, oal is opcode=0xD8; rl; oal { local cf:4 = zext(C_F); local val:4; mem_lread(val, oal); addcflags(rl, val, cf); val = rl + val + cf; mem_lwrite(oal, val); resflags(val); }
+:ADWC rl, oal is opcode=0xD8; rl; oal { local cf:4 = zext(C_F); local val = *:4 oal; addcflags(rl, val, cf); val = rl + val + cf; mem_lwrite(oal, val); resflags(val); }
 
 # arithmetic shift long: cnt.rb, src.rl, dst.wl
 :ASHL rsb, rl, oal is opcode=0x78; rsb; rl; oal {
@@ -704,21 +681,21 @@ rq2: rq is rq { local val:8 = rq; export val; }
 }
 
 # bit clear 2-op: mask.rx, dst.mx
-:BICB2 rb, oab      is opcode=0x8a; rb; oab      { local val:1; mem_bread(val, oab); val = val & ~(rb); mem_bwrite(oab, val); resflags(val); V_F = 0; }
+:BICB2 rb, oab      is opcode=0x8a; rb; oab      { local val = *:1 oab; val = val & ~(rb); mem_bwrite(oab, val); resflags(val); V_F = 0; }
 # bit clear 3-op: mask.rx, src.rx, dst.mx
 :BICB3 rb, rb2, oab is opcode=0x8b; rb; rb2; oab { local val:1                           = rb2 & ~(rb); mem_bwrite(oab, val); resflags(val); V_F = 0; }
-:BICW2 rw, oaw      is opcode=0xaa; rw; oaw      { local val:2; mem_wread(val, oaw); val = val & ~(rw); mem_wwrite(oaw, val); resflags(val); V_F = 0; }
+:BICW2 rw, oaw      is opcode=0xaa; rw; oaw      { local val = *:2 oaw; val = val & ~(rw); mem_wwrite(oaw, val); resflags(val); V_F = 0; }
 :BICW3 rw, rw2, oaw is opcode=0xab; rw; rw2; oaw { local val:2                           = rw2 & ~(rw); mem_wwrite(oaw, val); resflags(val); V_F = 0; }
-:BICL2 rl, oal      is opcode=0xca; rl; oal      { local val:4; mem_lread(val, oal); val = val & ~(rl); mem_lwrite(oal, val); resflags(val); V_F = 0; }
+:BICL2 rl, oal      is opcode=0xca; rl; oal      { local val = *:4 oal; val = val & ~(rl); mem_lwrite(oal, val); resflags(val); V_F = 0; }
 :BICL3 rl, rl2, oal is opcode=0xcb; rl; rl2; oal { local val:4                           = rl2 & ~(rl); mem_lwrite(oal, val); resflags(val); V_F = 0; }
 
 # bit set 2-op: mask.rx, dst.mx
-:BISB2 rb, oab      is opcode=0x88; rb; oab      { local val:1; mem_bread(val, oab); val = val | rb; mem_bwrite(oab, val); resflags(val); V_F = 0; }
+:BISB2 rb, oab      is opcode=0x88; rb; oab      { local val = *:1 oab; val = val | rb; mem_bwrite(oab, val); resflags(val); V_F = 0; }
 # bit set 3-op: mask.rx, src.rx, dst.mx
 :BISB3 rb, rb2, oab is opcode=0x89; rb; rb2; oab { local val:1                           = rb2 | rb; mem_bwrite(oab, val); resflags(val); V_F = 0; }
-:BISW2 rw, oaw      is opcode=0xa8; rw; oaw      { local val:2; mem_wread(val, oaw); val = val | rw; mem_wwrite(oaw, val); resflags(val); V_F = 0; }
+:BISW2 rw, oaw      is opcode=0xa8; rw; oaw      { local val = *:2 oaw; val = val | rw; mem_wwrite(oaw, val); resflags(val); V_F = 0; }
 :BISW3 rw, rw2, oaw is opcode=0xa9; rw; rw2; oaw { local val:2                           = rw2 | rw; mem_wwrite(oaw, val); resflags(val); V_F = 0; }
-:BISL2 rl, oal      is opcode=0xc8; rl; oal      { local val:4; mem_lread(val, oal); val = val | rl; mem_lwrite(oal, val); resflags(val); V_F = 0; }
+:BISL2 rl, oal      is opcode=0xc8; rl; oal      { local val = *:4 oal; val = val | rl; mem_lwrite(oal, val); resflags(val); V_F = 0; }
 :BISL3 rl, rl2, oal is opcode=0xc9; rl; rl2; oal { local val:4                           = rl2 | rl; mem_lwrite(oal, val); resflags(val); V_F = 0; }
 
 # bit test: mask.rx, src.rx
@@ -750,8 +727,7 @@ rq2: rq is rq { local val:8 = rq; export val; }
 
 # decrement: dif.mx
 :DECB oab is opcode=0x97; oab {
-  local val:1;
-  mem_bread(val, oab);
+  local val = *:1 oab;
   if (val == 0x80) goto <underflow>;
   if (val == 0) goto <negative>;
   val = val - 1;
@@ -770,8 +746,7 @@ rq2: rq is rq { local val:8 = rq; export val; }
   resflags(val);
 }
 :DECW oaw is opcode=0xb7; oaw {
-  local val:2;
-  mem_wread(val, oaw);
+  local val = *:2 oaw;
   if (val == 0x8000) goto <underflow>;
   if (val == 0) goto <negative>;
   val = val - 1;
@@ -790,8 +765,7 @@ rq2: rq is rq { local val:8 = rq; export val; }
   resflags(val);
 }
 :DECL oal is opcode=0xd7; oal {
-  local val:4;
-  mem_lread(val, oal);
+  local val = *:4 oal;
   if (val == 0x80000000) goto <underflow>;
   if (val == 0) goto <negative>;
   val = val - 1;
@@ -812,11 +786,11 @@ rq2: rq is rq { local val:8 = rq; export val; }
 
 # divide 2-op: divr.rx, quo.wx
 # divide 3-op: divr.rx, divd.rx, quo.wx
-:DIVB2 rb, oab      is opcode=0x86; rb; oab      { local val:1; mem_bread(val, oab); val = val / rb; mem_bwrite(oab, val); C_F = 0; resflags(val); } # FIXME V_F
+:DIVB2 rb, oab      is opcode=0x86; rb; oab      { local val = *:1 oab; val = val / rb; mem_bwrite(oab, val); C_F = 0; resflags(val); } # FIXME V_F
 :DIVB3 rb, rb2, oab is opcode=0x87; rb; rb2; oab { local val:1;                      val = rb2 / rb; mem_bwrite(oab, val); C_F = 0; resflags(val); } # FIXME V_F
-:DIVW2 rw, oaw      is opcode=0xa6; rw; oaw      { local val:2; mem_wread(val, oaw); val = val / rw; mem_wwrite(oaw, val); C_F = 0; resflags(val); } # FIXME V_F
+:DIVW2 rw, oaw      is opcode=0xa6; rw; oaw      { local val = *:2 oaw; val = val / rw; mem_wwrite(oaw, val); C_F = 0; resflags(val); } # FIXME V_F
 :DIVW3 rw, rw2, oaw is opcode=0xa7; rw; rw2; oaw { local val:2;                      val = rw2 / rw; mem_wwrite(oaw, val); C_F = 0; resflags(val); } # FIXME V_F
-:DIVL2 rl, oal      is opcode=0xc6; rl; oal      { local val:4; mem_lread(val, oal); val = val / rl; mem_lwrite(oal, val); C_F = 0; resflags(val); } # FIXME V_F
+:DIVL2 rl, oal      is opcode=0xc6; rl; oal      { local val = *:4 oal; val = val / rl; mem_lwrite(oal, val); C_F = 0; resflags(val); } # FIXME V_F
 :DIVL3 rl, rl2, oal is opcode=0xc7; rl; rl2; oal { local val:4;                      val = rl2 / rl; mem_lwrite(oal, val); C_F = 0; resflags(val); } # FIXME V_F
 
 # extended divide: divr.rl, divd.rq, quo.wl, rem.wl
@@ -826,8 +800,7 @@ rq2: rq is rq { local val:8 = rq; export val; }
 
 # increment
 :INCB oab is opcode=0x96; oab {
-  local val:1;
-  mem_bread(val, oab);
+  local val = *:1 oab;
   if (val == 0x7f) goto <overflow>;
   if (val == 0xff) goto <positive>;
   val = val + 1;
@@ -846,8 +819,7 @@ rq2: rq is rq { local val:8 = rq; export val; }
   resflags(val);
 }
 :INCW oaw is opcode=0xb6; oaw {
-  local val:1;
-  mem_wread(val, oaw);
+  local val = *:2 oaw;
   if (val == 0x7fff) goto <overflow>;
   if (val == 0xffff) goto <positive>;
   val = val + 1;
@@ -866,8 +838,7 @@ rq2: rq is rq { local val:8 = rq; export val; }
   resflags(val);
 }
 :INCL oal is opcode=0xd6; oal {
-  local val:1;
-  mem_lread(val, oal);
+  local val = *:4 oal;
   if (val == 0x7fffffff) goto <overflow>;
   if (val == 0xffffffff) goto <positive>;
   val = val + 1;
@@ -940,11 +911,11 @@ rq2: rq is rq { local val:8 = rq; export val; }
 
 # multiply 2-op: mulr.rx, prod.mx
 # multiply 3-op: mulr.rx, muld.rx, prod.mx
-:MULB2 rb, oab      is opcode=0x84; rb; oab      { local val:1;  mem_bread(val, oab); val = val * rb; mem_bwrite(oab, val); C_F = 0; resflags(val); } # FIXME V_F
+:MULB2 rb, oab      is opcode=0x84; rb; oab      { local val = *:1 oab; val = val * rb; mem_bwrite(oab, val); C_F = 0; resflags(val); } # FIXME V_F
 :MULB3 rb, rb2, oab is opcode=0x85; rb; rb2; oab { local val:1;                       val = rb2 * rb; mem_bwrite(oab, val); C_F = 0; resflags(val); } # FIXME V_F
-:MULW2 rw, oaw      is opcode=0xa4; rw; oaw      { local val:2;  mem_bread(val, oaw); val = val * rw; mem_wwrite(oaw, val); C_F = 0; resflags(val); } # FIXME V_F
+:MULW2 rw, oaw      is opcode=0xa4; rw; oaw      { local val = *:2 oaw; val = val * rw; mem_wwrite(oaw, val); C_F = 0; resflags(val); } # FIXME V_F
 :MULW3 rw, rw2, oaw is opcode=0xa5; rw; rw2; oaw { local val:2;                       val = rw2 * rw; mem_wwrite(oaw, val); C_F = 0; resflags(val); } # FIXME V_F
-:MULL2 rl, oal      is opcode=0xc4; rl; oal      { local val:4;  mem_bread(val, oal); val = val * rl; mem_lwrite(oal, val); C_F = 0; resflags(val); } # FIXME V_F
+:MULL2 rl, oal      is opcode=0xc4; rl; oal      { local val = *:4 oal; val = val * rl; mem_lwrite(oal, val); C_F = 0; resflags(val); } # FIXME V_F
 :MULL3 rl, rl2, oal is opcode=0xc5; rl; rl2; oal { local val:4;                       val = rl2 * rl; mem_lwrite(oal, val); C_F = 0; resflags(val); } # FIXME V_F
 
 # push long: src.rl
@@ -970,15 +941,15 @@ rq2: rq is rq { local val:8 = rq; export val; }
 }
 
 # subtract with carry: sub.rl, dif.ml
-:SBWC rl, oal is opcode=0xD9; rl; oal { local val:4; mem_lread(val, oal); local cf:4 = zext(C_F); subcflags(rl, val, cf); val = val - rl - cf; mem_lwrite(oal, val); resflags(val); }
+:SBWC rl, oal is opcode=0xD9; rl; oal { local val = *:4 oal; local cf:4 = zext(C_F); subcflags(rl, val, cf); val = val - rl - cf; mem_lwrite(oal, val); resflags(val); }
 
 # subtract 2-op: sub.rx, dif.mx
 # subtract 3-op: sub.rx, min.rx, dif.wx
-:SUBB2 rb, oab      is opcode=0x82; rb; oab      { local val:1; mem_bread(val, oab); subflags(rb, val); val = val - rb; mem_bwrite(oab, val); resflags(val); }
+:SUBB2 rb, oab      is opcode=0x82; rb; oab      { local val = *:1 oab; subflags(rb, val); val = val - rb; mem_bwrite(oab, val); resflags(val); }
 :SUBB3 rb, rb2, oab is opcode=0x83; rb; rb2; oab { local val:1;                      subflags(rb, rb2); val = rb2 - rb; mem_bwrite(oab, val); resflags(val); }
-:SUBW2 rw, oaw      is opcode=0xa2; rw; oaw      { local val:2; mem_wread(val, oaw); subflags(rw, val); val = val - rw; mem_wwrite(oaw, val); resflags(val); }
+:SUBW2 rw, oaw      is opcode=0xa2; rw; oaw      { local val = *:2 oaw; subflags(rw, val); val = val - rw; mem_wwrite(oaw, val); resflags(val); }
 :SUBW3 rw, rw2, oaw is opcode=0xa3; rw; rw2; oaw { local val:2;                      subflags(rw, rw2); val = rw2 - rw; mem_wwrite(oaw, val); resflags(val); }
-:SUBL2 rl, oal      is opcode=0xc2; rl; oal      { local val:4; mem_lread(val, oal); subflags(rl, val); val = val - rl; mem_lwrite(oal, val); resflags(val); }
+:SUBL2 rl, oal      is opcode=0xc2; rl; oal      { local val = *:4 oal; subflags(rl, val); val = val - rl; mem_lwrite(oal, val); resflags(val); }
 :SUBL3 rl, rl2, oal is opcode=0xc3; rl; rl2; oal { local val:4;                      subflags(rl, rl2); val = rl2 - rl; mem_lwrite(oal, val); resflags(val); }
 
 # test: src.rx
@@ -988,11 +959,11 @@ rq2: rq is rq { local val:8 = rq; export val; }
 
 # exclusive-or 2-op: mask.rx, dst.mx
 # exclusive-or 3-op: mask.rx, src.rx, dst.mx
-:XORB2 rb, oab      is opcode=0x8c; rb; oab      { local val:1; mem_bread(val, oab); val = val ^ rb; mem_bwrite(oab, val); V_F = 0; resflags(val); }
+:XORB2 rb, oab      is opcode=0x8c; rb; oab      { local val = *:1 oab; val = val ^ rb; mem_bwrite(oab, val); V_F = 0; resflags(val); }
 :XORB3 rb, rb2, oab is opcode=0x8d; rb; rb2; oab { local val:1;                      val = val ^ rb; mem_bwrite(oab, val); V_F = 0; resflags(val); }
-:XORW2 rw, oaw      is opcode=0xac; rw; oaw      { local val:2; mem_wread(val, oaw); val = val ^ rw; mem_bwrite(oaw, val); V_F = 0; resflags(val); }
+:XORW2 rw, oaw      is opcode=0xac; rw; oaw      { local val = *:2 oaw; val = val ^ rw; mem_bwrite(oaw, val); V_F = 0; resflags(val); }
 :XORW3 rw, rw2, oaw is opcode=0xad; rw; rw2; oaw { local val:2;                      val = val ^ rw; mem_bwrite(oaw, val); V_F = 0; resflags(val); }
-:XORL2 rl, oal      is opcode=0xcc; rl; oal      { local val:4; mem_lread(val, oal); val = val ^ rl; mem_bwrite(oal, val); V_F = 0; resflags(val); }
+:XORL2 rl, oal      is opcode=0xcc; rl; oal      { local val = *:4 oal; val = val ^ rl; mem_bwrite(oal, val); V_F = 0; resflags(val); }
 :XORL3 rl, rl2, oal is opcode=0xcd; rl; rl2; oal { local val:4;                      val = val ^ rl; mem_bwrite(oal, val); V_F = 0; resflags(val); }
 
 #=========================================================================
@@ -1093,36 +1064,31 @@ macro acb_f(limit, add, index, displ) {
 
 # add compare and branch: limit.rx, add.rx, index.mx, displ.bw
 :ACBB rb, rb2, oab, reladdr16 is opcode=0x9d; rb; rb2; oab; reladdr16 {
-  local index:1;
-  mem_bread(index, oab);
+  local index = *:1 oab;
   index = index + rb2;
   mem_bwrite(oab, index);
   acb_i(rb, rb2, index, reladdr16);
 }
 :ACBW rw, rw2, oaw, reladdr16 is opcode=0x3d; rw; rw2; oaw; reladdr16 {
-  local index:2;
-  mem_wread(index, oaw);
+  local index = *:2 oaw;
   index = index + rw2;
   mem_wwrite(oaw, index);
   acb_i(rw, rw2, index, reladdr16);
 }
 :ACBL rl, rl2, oal, reladdr16 is opcode=0xf1; rl; rl2; oal; reladdr16 {
-  local index:4;
-  mem_lread(index, oal);
+  local index = *:4 oal;
   index = index + rl2;
   mem_lwrite(oal, index);
   acb_i(rl, rl2, index, reladdr16);
 }
 :ACBF rl, rl2, oal, reladdr16 is opcode=0x4f; rl; rl2; oal; reladdr16 {
-  local index:4;
-  mem_lread(index, oal);
+  local index = *:4 oal;
   index = index + rl2;
   mem_lwrite(oal, index);
   acb_f(rl, rl2, index, reladdr16);
 }
 :ACBD rq, rq2, oaq, reladdr16 is opcode=0x6f; rq; rq2; oaq; reladdr16 {
-  local index:8;
-  mem_qread(index, oaq);
+  local index = *:8 oaq;
   index = index + rq2;
   mem_qwrite(oaq, index);
   acb_f(rq, rq2, index, reladdr16);
@@ -1130,16 +1096,14 @@ macro acb_f(limit, add, index, displ) {
 
 # add one and branch less than equal: limit.rl, index.ml, displ.bb
 :AOBLEQ rl, oal, reladdr8 is opcode=0xf3; rl; oal; reladdr8 {
-  local index:4;
-  mem_lread(index, oal);
+  local index = *:4 oal;
   index = index + 1;
   mem_lwrite(oal, index);
   if (index <= rl) goto reladdr8;
 }
 # add one and branch less than: limit.rl, index.ml, displ.bb
 :AOBLSS rl, oal, reladdr8 is opcode=0xf2; rl; oal; reladdr8 {
-  local index:4;
-  mem_lread(index, oal);
+  local index = *:4 oal;
   index = index + 1;
   mem_lwrite(oal, index);
   if (index s< rl) goto reladdr8;
@@ -1305,8 +1269,7 @@ macro acb_f(limit, add, index, displ) {
 
 # subtract one and branch greater than or equal: index.ml, displ.bb
 :SOBGEQ oal, reladdr8 is opcode=0xf4; oal; reladdr8 {
-  local index:4;
-  mem_lread(index, oal);
+  local index = *:4 oal;
   index = index - 1;
   mem_lwrite(oal, index);
   resflags(index);
@@ -1317,8 +1280,7 @@ macro acb_f(limit, add, index, displ) {
 }
 # subtract one and branch greater than: index.ml, displ.bb
 :SOBGTR oal, reladdr8 is opcode=0xf5; oal; reladdr8 {
-  local index:4;
-  mem_lread(index, oal);
+  local index = *:4 oal;
   index = index - 1;
   mem_lwrite(oal, index);
   resflags(index);
@@ -1340,8 +1302,7 @@ macro acb_f(limit, add, index, displ) {
 }
 # call with stack argument list: numarg.rl, dst.ab
 :CALLS rl, oab is opcode=0xfb; rl; oab {
-  local tmp2:2;
-  mem_wread(tmp2, oab);
+  local tmp2 = *:2 oab;
   pushl(rl);
   local tmp1:4 = 0; #SP;
   SP = SP & (~0x03); # longword-align SP
@@ -1521,8 +1482,7 @@ macro acb_f(limit, add, index, displ) {
 
 # add f-float 2-op
 :ADDF2 rl, oal is opcode=0x40; rl; oal {
-  local val:4;
-  mem_lread(val, oal);
+  local val = *:4 oal;
   val = val f+ rl;
   mem_lwrite(oal, val);
   resfflags(oal);
@@ -1540,8 +1500,7 @@ macro acb_f(limit, add, index, displ) {
 }
 # add d-float 2-op
 :ADDD2 rq, oaq is opcode=0x60; rq; oaq {
-  local val:8;
-  mem_qread(val, oaq);
+  local val = *:8 oaq;
   val = val f+ rq;
   mem_qwrite(oaq, val);
   resfflags(oaq);
@@ -1661,8 +1620,7 @@ macro acb_f(limit, add, index, displ) {
 
 # divide f-float 2-op: divr.rx, quo.mx
 :DIVF2 rl, oal is opcode=0x46; rl; oal {
-  local val:4;
-  mem_lread(val, oal);
+  local val = *:4 oal;
   val = val f/ rl;
   mem_lwrite(oal, val);
   resfflags(oal);
@@ -1679,8 +1637,7 @@ macro acb_f(limit, add, index, displ) {
 
 # divide d-float 2-op: divr.rx, quo.mx
 :DIVD2 rq, oaq is opcode=0x66; rq; oaq {
-  local val:8;
-  mem_qread(val, oaq);
+  local val = *:8 oaq;
   val = val f/ rq;
   mem_qwrite(oaq, val);
   resfflags(val);
@@ -1761,8 +1718,7 @@ macro acb_f(limit, add, index, displ) {
 
 # multiply f-float 2-op: mulr.rx, prod.mx
 :MULF2 rl, oal is opcode=0x44; rl; oal {
-  local val:4;
-  mem_lread(val, oal);
+  local val = *:4 oal;
   val = val f* rl;
   mem_lwrite(oal, val);
   resfflags(val);
@@ -1781,8 +1737,7 @@ macro acb_f(limit, add, index, displ) {
 
 # multiply d-float 2-op: mulr.rx, prod.mx
 :MULD2 rq, oaq is opcode=0x64; rq; oaq {
-  local val:8;
-  mem_qread(val, oaq);
+  local val = *:8 oaq;
   val = val f* rq;
   mem_lwrite(oaq, val);
   resfflags(val);
@@ -1808,8 +1763,7 @@ macro acb_f(limit, add, index, displ) {
 
 # subtraction f-float 2-op: sub.rx, dif.mx
 :SUBF2 rl, oal is opcode=0x42; rl; oal {
-  local val:4;
-  mem_lread(val, oal);
+  local val = *:4 oal;
   val = val f- rl;
   mem_lwrite(oal, val);
   resfflags(val);
@@ -1827,8 +1781,7 @@ macro acb_f(limit, add, index, displ) {
 }
 # subtraction d-float 2-op: sub.rx, dif.mx
 :SUBD2 rq, oaq is opcode=0x62; rq; oaq {
-  local val:8;
-  mem_qread(val, oaq);
+  local val = *:8 oaq;
   val = val f- rq;
   mem_qwrite(oaq, val);
   resfflags(val);
